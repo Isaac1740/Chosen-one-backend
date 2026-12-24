@@ -1,10 +1,10 @@
+from collections.abc import Iterator
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.engine import URL
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
-from sqlalchemy.engine import URL
-
 
 DATABASE_URL = URL.create(
     drivername="postgresql+psycopg",
@@ -25,3 +25,12 @@ SessionLocal = sessionmaker(
     autoflush=False,
     bind=engine,
 )
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency: one session per request, always closed."""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

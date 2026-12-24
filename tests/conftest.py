@@ -1,0 +1,116 @@
+"""Test harness (NFR-092): a real PostgreSQL test database, schema built by Alembic migrations.
+
+The app is pointed at the test database BEFORE any app module is imported. The database name
+must end in `_test`; anything else aborts the run so the dev database is never wiped.
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+
+TEST_DB_NAME = os.environ.get("TEST_DB_NAME", "chosen_one_test")
+if not TEST_DB_NAME.endswith("_test"):
+    pytest.exit(f"Refusing to run: TEST_DB_NAME '{TEST_DB_NAME}' must end in '_test'.", returncode=2)
+
+os.environ["DB_NAME"] = TEST_DB_NAME
+os.environ["ENVIRONMENT"] = "test"
+os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-key-0123456789abcdef-test-only")
+
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+from app.core.config import settings  # noqa: E402
+from app.core.rate_limit import reset_login_limiter  # noqa: E402
+from app.core.security import hash_password  # noqa: E402
+from app.db.session import engine, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.models.user import User  # noqa: E402
+
+ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
+
+
+def alembic_config() -> Config:
+    return Config(str(ALEMBIC_INI))
+
+
+def reset_schema() -> None:
+    """Drop everything in the test database (including alembic_version)."""
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated_database():
+    """Build the schema once per session from an empty database, via migrations."""
+    assert engine.url.database == TEST_DB_NAME
+    reset_schema()
+    command.upgrade(alembic_config(), "head")
+    yield
+    engine.dispose()
+
+
+@pytest.fixture()
+def db(migrated_database):
+    """A session whose work is rolled back after each test (savepoints allow IntegrityError tests)."""
+    connection = engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture()
+def client(db):
+    """FastAPI TestClient (sync) using the per-test session."""
+
+    def override_get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_get_db
+    # https base URL so the Secure auth cookies are kept in the client's cookie jar.
+    with TestClient(app, base_url="https://testserver") as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+TEST_PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limiter():
+    reset_login_limiter()
+    yield
+    reset_login_limiter()
+
+
+@pytest.fixture()
+def csrf() -> dict[str, str]:
+    """Headers every unsafe request needs (SEC-051)."""
+    return {"X-CSRF-Intent": "1", "Origin": settings.cors_origins[0]}
+
+
+@pytest.fixture()
+def make_user(db):
+    def _make(email="emp@example.com", *, role="employee", password=TEST_PASSWORD, active=True, name="Test User"):
+        user = User(
+            name=name,
+            email=email,
+            role=role,
+            is_active=active,
+            password_hash=hash_password(password) if password else None,
+            invitation_token_hash=None if password else "pending-hash",
+        )
+        db.add(user)
+        db.commit()
+        return user
+
+    return _make

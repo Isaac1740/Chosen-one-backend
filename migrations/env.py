@@ -5,7 +5,7 @@ from alembic import context
 
 from app.db.base import Base
 from app.db.session import engine
-from app.models import User,Client
+from app.models import *  # noqa: F401,F403  (register all models on Base.metadata)
 
 
 # Alembic configuration
