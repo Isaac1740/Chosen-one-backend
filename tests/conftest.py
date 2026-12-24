@@ -114,3 +114,57 @@ def make_user(db):
         return user
 
     return _make
+
+
+@pytest.fixture()
+def make_client(db):
+    from app.models.client import Client
+
+    def _make(name="Acme", *, active=True):
+        row = Client(name=name, is_active=active)
+        db.add(row)
+        db.commit()
+        return row
+
+    return _make
+
+
+@pytest.fixture()
+def make_task(db):
+    from datetime import UTC, date, datetime
+
+    from app.models.task import Task
+
+    def _make(*, client, assignee, creator, title="Task", due=None, status="script_writing",
+              notes=None, deleted=False):
+        now = datetime.now(UTC)
+        task = Task(
+            title=title, client_id=client.id, assigned_to=assignee.id, created_by=creator.id,
+            due_date=due or date(2026, 6, 15), status=status, notes=notes,
+            submitted_at=now if status == "submitted" else None,
+            completed_at=now if status in ("done", "submitted") else None,
+            deleted_at=now if deleted else None,
+        )
+        db.add(task)
+        db.commit()
+        return task
+
+    return _make
+
+
+@pytest.fixture()
+def client_for(csrf, client):  # `client` installs the get_db override
+    """Log a user in with a fresh TestClient (so several users can act in one test)."""
+    clients = []
+
+    def _login(email, password=TEST_PASSWORD):
+        c = TestClient(app, base_url="https://testserver")
+        c.__enter__()
+        clients.append(c)
+        r = c.post("/api/v1/auth/login", json={"email": email, "password": password}, headers=csrf)
+        assert r.status_code == 200, r.text
+        return c
+
+    yield _login
+    for c in clients:
+        c.__exit__(None, None, None)

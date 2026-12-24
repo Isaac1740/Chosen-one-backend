@@ -26,6 +26,12 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def require_employee(user: User = Depends(get_current_user)) -> User:
+    if user.role != UserRole.EMPLOYEE.value:
+        raise permission_denied()
+    return user
+
+
 def get_user_for_logout(request: Request, db: Session = Depends(get_db)) -> User:
     """Valid access token, or else a valid refresh token (expired access must still log out)."""
     access = request.cookies.get(ACCESS_COOKIE)

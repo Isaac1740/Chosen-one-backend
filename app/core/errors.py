@@ -47,6 +47,11 @@ class AppError(Exception):
         self.details = details or []
 
 
+def validation_error(field: str, message: str) -> AppError:
+    """A single-field 422 in the standard envelope."""
+    return AppError(422, "validation_error", "Some fields are invalid.", [{"field": field, "message": message}])
+
+
 def error_response(
     status_code: int,
     code: str,
