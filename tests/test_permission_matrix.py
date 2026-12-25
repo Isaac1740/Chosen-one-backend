@@ -39,6 +39,9 @@ ANY_LOGGED_IN = [  # scoping inside the service is tested elsewhere
     ("GET", "/api/v1/tasks/{id}", None),
     ("POST", "/api/v1/tasks/{id}/status", {"status": "shooting"}),
     ("GET", "/api/v1/submitted-tasks", None),
+    ("GET", "/api/v1/chat/messages", None),
+    ("GET", "/api/v1/chat/unread-count", None),
+    ("POST", "/api/v1/chat/read", None),
 ]
 ALL = ADMIN_ONLY + EMPLOYEE_ONLY + ANY_LOGGED_IN
 
@@ -92,3 +95,19 @@ def test_employee_own_vs_other_task(client_for, make_user, make_client, make_tas
     assert emp.get(f"/api/v1/tasks/{mine.id}").status_code == 200
     assert emp.get(f"/api/v1/tasks/{theirs.id}").status_code == 404
     assert emp.get("/api/v1/dashboard/my-tasks").status_code == 200
+
+
+CHAT_ROUTES = [route for route in ANY_LOGGED_IN if route[1].startswith("/api/v1/chat/")]
+
+
+@pytest.mark.parametrize("method,path,body", CHAT_ROUTES)
+def test_chat_routes_allow_every_active_user(client_for, csrf, make_user, db, method, path, body):
+    """The room is shared: not role-gated. Deactivated users are refused (CHAT-007)."""
+    make_user("emp@example.com")
+    boss = make_user("a@example.com", role="admin")
+    emp, admin = client_for("emp@example.com"), client_for("a@example.com")
+    for user in (emp, admin):
+        assert user.request(method, url(path), json=body, headers=csrf).status_code == 200
+    boss.is_active = False
+    db.commit()
+    assert admin.request(method, url(path), json=body, headers=csrf).status_code == 401

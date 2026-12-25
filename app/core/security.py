@@ -66,6 +66,7 @@ class TokenClaims:
     user_id: uuid.UUID
     version: int
     type: str
+    expires_at: datetime
 
 
 def _lifetime(token_type: TokenType) -> timedelta:
@@ -109,7 +110,12 @@ def decode_token(token: str, expected_type: TokenType) -> TokenClaims:
         version = payload["ver"]
         if not isinstance(version, int) or isinstance(version, bool):
             raise TokenError("bad version")
-        return TokenClaims(user_id=uuid.UUID(payload["sub"]), version=version, type=payload["typ"])
+        return TokenClaims(
+            user_id=uuid.UUID(payload["sub"]),
+            version=version,
+            type=payload["typ"],
+            expires_at=datetime.fromtimestamp(payload["exp"], UTC),
+        )
     except (jwt.PyJWTError, ValueError, TypeError) as exc:
         raise TokenError(str(exc)) from None
 

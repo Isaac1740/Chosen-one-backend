@@ -5,6 +5,7 @@ must end in `_test`; anything else aborts the run so the dev database is never w
 """
 
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.core.rate_limit import reset_login_limiter  # noqa: E402
 from app.core.security import hash_password  # noqa: E402
-from app.db.session import engine, get_db  # noqa: E402
+from app.db.session import engine, get_db, get_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.user import User  # noqa: E402
 
@@ -76,6 +77,8 @@ def client(db):
         yield db
 
     app.dependency_overrides[get_db] = override_get_db
+    # WebSockets open their own short sessions; give them the same rolled-back one.
+    app.dependency_overrides[get_session_factory] = lambda: lambda: nullcontext(db)
     # https base URL so the Secure auth cookies are kept in the client's cookie jar.
     with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client

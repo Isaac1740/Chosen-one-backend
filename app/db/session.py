@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
@@ -34,3 +35,11 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+SessionFactory = Callable[[], AbstractContextManager[Session]]
+
+
+def get_session_factory() -> SessionFactory:
+    """For WebSockets: a short session per operation instead of one held for the socket's life."""
+    return SessionLocal

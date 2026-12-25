@@ -54,6 +54,34 @@ class LoginRateLimiter:
 login_limiter = LoginRateLimiter()
 
 
+CHAT_MAX_MESSAGES = 10
+CHAT_WINDOW_SECONDS = 10
+
+
+class MessageRateLimiter:
+    """Sliding window for one chat connection (SEC-064). Refused attempts are not counted."""
+
+    def __init__(
+        self,
+        max_messages: int = CHAT_MAX_MESSAGES,
+        window_seconds: float = CHAT_WINDOW_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.max_messages = max_messages
+        self.window_seconds = window_seconds
+        self._clock = clock
+        self._sent: deque[float] = deque()
+
+    def allow(self) -> bool:
+        now = self._clock()
+        while self._sent and self._sent[0] <= now - self.window_seconds:
+            self._sent.popleft()
+        if len(self._sent) >= self.max_messages:
+            return False
+        self._sent.append(now)
+        return True
+
+
 def reset_login_limiter() -> None:
     """For tests."""
     login_limiter.reset_all()
