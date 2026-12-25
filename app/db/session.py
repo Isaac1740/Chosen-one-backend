@@ -19,6 +19,8 @@ DATABASE_URL = URL.create(
 engine = create_engine(
     DATABASE_URL,
     pool_pre_ping=True,
+    # SEC-074: keep bound values (hashes, emails, message text) out of errors that get logged.
+    hide_parameters=True,
 )
 
 SessionLocal = sessionmaker(

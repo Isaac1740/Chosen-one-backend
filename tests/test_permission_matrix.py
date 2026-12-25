@@ -6,6 +6,8 @@ import uuid
 
 import pytest
 
+from app.main import app
+
 ID = str(uuid.uuid4())
 TASK = {"title": "T", "client_id": ID, "assigned_to": ID, "due_date": "2026-06-15"}
 
@@ -77,6 +79,33 @@ def test_admin_only_routes_reject_employees_and_deactivated_admins(
     gone.is_active = False
     db.commit()
     assert ghost.request(method, url(path), json=body, headers=csrf).status_code == 401
+
+
+def test_deactivated_users_are_401_on_every_other_protected_route(
+    client_for, csrf, make_user, db
+):
+    """Employee-only and any-logged-in routes (admin-only ones are covered above)."""
+    user = make_user("emp@example.com")
+    emp = client_for("emp@example.com")
+    user.is_active = False
+    db.commit()
+    for method, path, body in EMPLOYEE_ONLY + ANY_LOGGED_IN:
+        r = emp.request(method, url(path), json=body, headers=csrf)
+        assert r.status_code == 401, (method, path)
+
+
+def test_the_only_websocket_route_is_the_chat_socket():
+    """WebSockets are not in OpenAPI; the chat handshake is tested in test_chat.py."""
+
+    def sockets(routes):
+        for route in routes:
+            router = getattr(route, "original_router", None)
+            if router is not None:
+                yield from sockets(router.routes)
+            elif type(route).__name__ == "APIWebSocketRoute":
+                yield route.path
+
+    assert [path.rsplit("/", 1)[-1] for path in sockets(app.routes)] == ["ws"]
 
 
 @pytest.mark.parametrize("method,path,body", EMPLOYEE_ONLY)

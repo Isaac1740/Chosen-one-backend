@@ -1,9 +1,13 @@
 """API-020 / API-021: one error envelope for every failure."""
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.core.errors import AppError, register_exception_handlers
+from app.db.session import engine
 
 
 def make_app() -> FastAPI:
@@ -49,6 +53,14 @@ def test_validation_error_has_field_details():
     body = response.json()
     assert body["code"] == "validation_error"
     assert body["details"][0]["field"] == "path.item_id"
+
+
+def test_database_errors_do_not_carry_bound_values():
+    """SEC-074: what `logger.exception` would write for a failed statement."""
+    with pytest.raises(DBAPIError) as exc:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT CAST(:value AS integer)"), {"value": "hunter2-secret"})
+    assert "parameters hidden" in str(exc.value)
 
 
 def test_unexpected_error_does_not_leak_internals():

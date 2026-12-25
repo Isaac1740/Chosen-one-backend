@@ -185,6 +185,20 @@ def test_ac010_csrf_on_logout(client, csrf, make_user):
     assert client.post("/api/v1/auth/logout", headers=csrf).status_code == 204
 
 
+def test_ac010_cors_allows_only_configured_origins(client, csrf):
+    def preflight(origin):
+        return client.options(LOGIN, headers={
+            "Origin": origin, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-csrf-intent,content-type",
+        })
+
+    refused = preflight("https://evil.example")
+    assert refused.status_code == 400 and "access-control-allow-origin" not in refused.headers
+    allowed = preflight(csrf["Origin"])
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == csrf["Origin"]
+
+
 def test_csrf_rejection_carries_cors_headers(client, csrf):
     r = client.post(LOGIN, json={}, headers={"Origin": csrf["Origin"]})
     assert r.status_code == 403

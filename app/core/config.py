@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        # A key left blank (as in a fresh copy of .env.example) means "use the default".
+        env_ignore_empty=True,
         extra="ignore",
     )
 

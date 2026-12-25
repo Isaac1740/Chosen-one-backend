@@ -15,10 +15,16 @@ from app.db.session import get_db
 
 logger = logging.getLogger(__name__)
 
+# D-24, OQ-57: no interactive docs or schema in production.
+_no_docs = settings.ENVIRONMENT == "production"
+
 app = FastAPI(
     title="TheChosenOne API",
     description="Backend API for TheChosenOne Task Management System",
     version="1.0.0",
+    docs_url=None if _no_docs else "/docs",
+    redoc_url=None if _no_docs else "/redoc",
+    openapi_url=None if _no_docs else "/openapi.json",
 )
 
 register_exception_handlers(app)
