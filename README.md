@@ -16,7 +16,8 @@ createdb -U postgres thechosenone_db     # the application
 createdb -U postgres chosen_one_test     # pytest only; its contents are destroyed by every run
 ```
 
-`psql` works too: `CREATE DATABASE thechosenone_db;`. The database user must be able to create and
+On Windows these tools may not be on `PATH`; they are in
+`C:\Program Files\PostgreSQL\<version>\bin`. `psql` works too: `CREATE DATABASE thechosenone_db;`. The database user must be able to create and
 drop the `public` schema of the test database.
 
 ### 2. Install
