@@ -92,7 +92,7 @@ def test_message_reaches_every_connected_socket(client, db, pair):
     row = db.scalar(select(ChatMessage).where(ChatMessage.message == "hello"))
     assert frames[0] == frames[1] == frames[2]
     frame = frames[1]
-    assert set(frame) == {"type", "id", "sender_id", "sender_name", "text", "created_at"}
+    assert set(frame) == {"type", "id", "sender_id", "sender_name", "text", "created_at", "reactions"}
     assert frame["type"] == "message" and frame["text"] == "hello"
     assert frame["id"] == str(row.id)
     assert frame["sender_id"] == str(asha.id) and frame["sender_name"] == "Asha"
@@ -113,7 +113,7 @@ def test_history_survives_reconnect(client, client_for, pair, add_message):
         assert [m["message"] for m in page["items"]] == ["from asha", "older"]
         assert [m["sender_name"] for m in page["items"]] == ["Asha", "Bilal"]
         assert page["next_cursor"] is None
-        assert set(page["items"][0]) == {"id", "sender_id", "sender_name", "message", "created_at"}
+        assert set(page["items"][0]) == {"id", "sender_id", "sender_name", "message", "created_at", "reactions"}
 
 
 def test_ties_are_ordered_by_id_and_pages_do_not_skip_or_repeat(client_for, pair, add_message):

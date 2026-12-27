@@ -44,6 +44,7 @@ ANY_LOGGED_IN = [  # scoping inside the service is tested elsewhere
     ("GET", "/api/v1/chat/messages", None),
     ("GET", "/api/v1/chat/unread-count", None),
     ("POST", "/api/v1/chat/read", None),
+    ("POST", "/api/v1/chat/messages/{id}/reaction", {"emoji": "👍"}),
 ]
 ALL = ADMIN_ONLY + EMPLOYEE_ONLY + ANY_LOGGED_IN
 
@@ -55,7 +56,7 @@ def url(path):
 def test_every_route_is_classified(client):
     spec = client.get("/openapi.json").json()["paths"]
     found = {
-        (m.upper(), re.sub(r"\{(user|task|client|billing)_id\}", "{id}", p))
+        (m.upper(), re.sub(r"\{(user|task|client|billing|message)_id\}", "{id}", p))
         for p, ops in spec.items() if p.startswith("/api/v1") for m in ops
     }
     listed = {(m, p.split("?")[0]) for m, p, _ in ALL} | PUBLIC
@@ -126,7 +127,8 @@ def test_employee_own_vs_other_task(client_for, make_user, make_client, make_tas
     assert emp.get("/api/v1/dashboard/my-tasks").status_code == 200
 
 
-CHAT_ROUTES = [route for route in ANY_LOGGED_IN if route[1].startswith("/api/v1/chat/")]
+# Routes on one message need a real message: see test_chat_reactions.py.
+CHAT_ROUTES = [r for r in ANY_LOGGED_IN if r[1].startswith("/api/v1/chat/") and "{id}" not in r[1]]
 
 
 @pytest.mark.parametrize("method,path,body", CHAT_ROUTES)

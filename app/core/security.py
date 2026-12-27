@@ -19,7 +19,7 @@ TokenType = Literal["access", "refresh"]
 
 # --- Passwords (SEC-020, OQ-46, OQ-24) -------------------------------------------------------
 
-PASSWORD_MIN_LENGTH = 10
+PASSWORD_MIN_LENGTH = 5
 PASSWORD_MAX_LENGTH = 128
 
 # Argon2id with the argon2-cffi defaults (RFC 9106 low-memory profile), stated explicitly.
@@ -27,7 +27,7 @@ _hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 
 
 def validate_password_policy(password: str) -> str:
-    """Length 10..128, no composition rules (OQ-24). Raises ValueError."""
+    """Length 5..128, no composition rules (OQ-24). Raises ValueError."""
     if not (PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH):
         raise ValueError(
             f"Password must be between {PASSWORD_MIN_LENGTH} and {PASSWORD_MAX_LENGTH} characters."

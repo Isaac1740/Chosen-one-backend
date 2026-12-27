@@ -1,7 +1,19 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
+
+
+class ReactionOut(BaseModel):
+    user_id: uuid.UUID
+    user_name: str
+    emoji: str
+
+
+class ReactionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    emoji: str | None  # null removes the caller's reaction
 
 
 class ChatMessageOut(BaseModel):
@@ -10,6 +22,7 @@ class ChatMessageOut(BaseModel):
     sender_name: str
     message: str
     created_at: datetime
+    reactions: list[ReactionOut] = []
 
 
 class ChatHistoryPage(BaseModel):

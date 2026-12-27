@@ -2,6 +2,7 @@
 
 Client to server:  {"type": "message", "text": "..."}
 Server to client:  {"type": "message", "id", "sender_id", "sender_name", "text", "created_at"}
+                   {"type": "reaction", "message_id", "reactions": [{"user_id", "user_name", "emoji"}]}
                    {"type": "error", "code", "message"}          (to the sender only)
 
 The handshake is authenticated by the access-token cookie and the Origin header; a token in the

@@ -54,7 +54,7 @@ python -m app.cli create-first-admin --name "Your Name" --email you@example.com
 uvicorn app.main:app --reload
 ```
 
-The password is prompted for without echo (10 to 128 characters). The API is at
+The password is prompted for without echo (5 to 128 characters). The API is at
 `http://localhost:8000`, with `/docs` outside production and `/health` for a liveness and database
 check. Then start the frontend (see its README).
 

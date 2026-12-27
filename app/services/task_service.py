@@ -19,6 +19,8 @@ from app.services import history_service
 UNFINISHED = (TaskStatus.SCRIPT_WRITING.value, TaskStatus.SHOOTING.value, TaskStatus.EDITING.value)
 # Employees move one stage forward only (FR-302).
 FORWARD = {"script_writing": "shooting", "shooting": "editing", "editing": "done"}
+# The one step back an employee may take, to undo a mistaken "done".
+UNDO = {"done": "editing"}
 VALID_STATUSES = {s.value for s in TaskStatus}
 
 
@@ -184,10 +186,11 @@ def change_status(db: Session, actor: User, task_id: uuid.UUID, new_status: str)
         forbid_or_not_found(actor, task.assigned_to, what="Task")
         if task.deleted_at is not None:
             raise not_found("Task")
-        if new_status != task.status and FORWARD.get(task.status) != new_status:
+        allowed = (task.status, FORWARD.get(task.status), UNDO.get(task.status))
+        if new_status not in allowed:
             raise AppError(
                 403, "transition_not_allowed",
-                "You can only move your own task forward one stage.",
+                "You can only move your own task forward one stage, or reopen a done one.",
             )
     elif task.deleted_at is not None:
         raise _deleted_error()

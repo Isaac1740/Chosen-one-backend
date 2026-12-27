@@ -44,7 +44,7 @@ a test title in `chosen-one-frontend/src`. Status is from the Phase 9 run.
 | AC | Criterion | Covered by | Status |
 |---|---|---|---|
 | AC-030 | Employee never sees another's tasks | `test_dashboard.py::test_ac030_ac031_employee_default_view`<br>`test_tasks.py::test_get_task_scoping`<br>`test_permission_matrix.py::test_employee_own_vs_other_task` | pass |
-| AC-031 | Default view: due today plus overdue unfinished | `test_dashboard.py::test_ac030_ac031_employee_default_view`<br>`test_dashboard.py::test_timezone_edge_uses_business_date_not_utc` | pass |
+| AC-031 | Default view: every unsubmitted task, by due date | `test_dashboard.py::test_ac030_ac031_employee_default_view`<br>`test_dashboard.py::test_timezone_edge_uses_business_date_not_utc` | pass |
 | AC-032 | Exact-date filter; clearing restores default | `test_dashboard.py::test_ac032_exact_date_for_both_roles`<br>frontend: "asks for the exact date picked, and for the default view when cleared (AC-032)" | pass |
 | AC-033 | Submitted tasks only on the Submitted page | `test_dashboard.py::test_ac033_submitted_only_on_submitted_page` | pass |
 | AC-034 | Soft delete hides, keeps row and history | `test_tasks.py::test_ac034_soft_delete_and_restore` | pass |

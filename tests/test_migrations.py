@@ -13,6 +13,7 @@ from tests.conftest import alembic_config
 BASELINE_REVISION = "ee485d8cfad4"  # the two pre-Phase-1 revisions are never edited (DB-072)
 EXPECTED_TABLES = {
     "users", "clients", "tasks", "monthly_billing", "task_history", "chat_messages",
+    "chat_reactions",
 }
 
 
@@ -21,7 +22,7 @@ def test_single_linear_head():
     assert len(script.get_heads()) == 1
 
 
-def test_migrated_schema_has_exactly_the_six_tables():
+def test_migrated_schema_has_exactly_the_expected_tables():
     names = set(inspect(engine).get_table_names()) - {"alembic_version"}
     assert names == EXPECTED_TABLES
 

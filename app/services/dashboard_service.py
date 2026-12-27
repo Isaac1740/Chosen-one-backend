@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import permission_denied
@@ -89,13 +89,6 @@ def employee_tasks(db: Session, actor: User, on_date: date | None = None) -> lis
     )
     if on_date is not None:
         stmt = stmt.where(Task.due_date == on_date)  # exact date, no carry-over (FR-325)
-    else:
-        stmt = stmt.where(
-            or_(
-                Task.due_date == today,
-                and_(Task.due_date < today, Task.status.in_(UNFINISHED)),
-            )
-        )
     stmt = stmt.order_by(Task.due_date.asc(), Task.updated_at.desc(), Task.id)
     return [build_out(t, c, u, today) for t, c, u in db.execute(stmt).all()]
 

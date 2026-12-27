@@ -57,13 +57,16 @@ def test_ac030_ac031_employee_default_view(world, mk, client_for):
     c = client_for("emp@example.com")
     r = c.get("/api/v1/dashboard/my-tasks")
     got = ids(r)  # sorted by due date; same-day order is not fixed in one test transaction
-    assert got[0] == "overdue-open" and sorted(got[1:]) == ["today", "today-done"]
+    assert got[:2] == ["overdue-open", "overdue-done"] and got[-1] == "future"
+    assert sorted(got[2:-1]) == ["today", "today-done"]
     flags = {i["title"]: i["overdue"] for i in r.json()}
-    assert flags == {"overdue-open": True, "today": False, "today-done": False}
+    assert flags == {
+        "overdue-open": True, "overdue-done": False, "today": False, "today-done": False,
+        "future": False,
+    }
     # a client-supplied employee_id is ignored (API-012)
     r = c.get(f"/api/v1/dashboard/my-tasks?employee_id={world['emp2'].id}")
-    got = ids(r)
-    assert got[0] == "overdue-open" and sorted(got[1:]) == ["today", "today-done"]
+    assert ids(r) == got
 
 
 # ---- AC-032 ----------------------------------------------------------------------------------
@@ -177,7 +180,7 @@ def test_timezone_edge_uses_business_date_not_utc(monkeypatch, world, mk, client
     mk("due-utc-today-now-overdue", due=date(2026, 6, 14), status="shooting")
     mk("due-utc-today-done", due=date(2026, 6, 14), status="done")
     r = client_for("emp@example.com").get("/api/v1/dashboard/my-tasks")
-    assert ids(r) == ["due-utc-today-now-overdue", "due-ist-today"]
+    assert ids(r)[-1] == "due-ist-today"  # the two older ones sort first
     assert {i["title"]: i["overdue"] for i in r.json()}["due-utc-today-now-overdue"] is True
 
 

@@ -168,8 +168,11 @@ def test_ac037_employee_forward_only(world, emp_c, csrf, make_task, db):
     r = post("done")
     assert r.status_code == 200 and r.json()["completed_at"] is not None
     assert post("submitted").status_code == 403
-    assert post("editing").status_code == 403
-    assert events(db, t.id) == ["status_changed"] * 3
+    assert post("shooting").status_code == 403  # undo goes back one stage only
+    r = post("editing")  # undo a mistaken done
+    assert r.status_code == 200 and r.json()["completed_at"] is None
+    assert post("shooting").status_code == 403
+    assert events(db, t.id) == ["status_changed"] * 4
     assert post("bogus").status_code == 422
 
 

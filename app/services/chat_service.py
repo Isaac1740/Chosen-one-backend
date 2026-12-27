@@ -4,11 +4,14 @@ import base64
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import delete, func, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.api.deps import not_found
 from app.core.errors import validation_error
 from app.models.chat_message import MESSAGE_MAX_LENGTH, ChatMessage
+from app.models.chat_reaction import REACTION_EMOJIS, ChatReaction
 from app.models.user import User
 from app.services import auth_service
 
@@ -73,6 +76,46 @@ def history(
     more = len(rows) > limit
     rows = rows[:limit]
     return rows, _encode_cursor(rows[-1][0]) if more else None
+
+
+def reactions_for(
+    db: Session, message_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[tuple[ChatReaction, str]]]:
+    """(reaction, user name) rows per message, oldest first."""
+    found: dict[uuid.UUID, list[tuple[ChatReaction, str]]] = {}
+    stmt = (
+        select(ChatReaction, User.name)
+        .join(User, User.id == ChatReaction.user_id)
+        .where(ChatReaction.message_id.in_(message_ids))
+        .order_by(ChatReaction.created_at, ChatReaction.user_id)
+    )
+    for reaction, name in db.execute(stmt):
+        found.setdefault(reaction.message_id, []).append((reaction, name))
+    return found
+
+
+def set_reaction(db: Session, user: User, message_id: uuid.UUID, emoji: str | None) -> None:
+    """Add, replace or (with None) remove the caller's reaction."""
+    if emoji is not None and emoji not in REACTION_EMOJIS:
+        raise validation_error("emoji", "That reaction is not available.")
+    if db.get(ChatMessage, message_id) is None:
+        raise not_found("Message")
+    if emoji is None:
+        db.execute(
+            delete(ChatReaction).where(
+                ChatReaction.message_id == message_id, ChatReaction.user_id == user.id
+            )
+        )
+    else:
+        # An upsert, so two quick clicks cannot collide on the primary key.
+        db.execute(
+            insert(ChatReaction)
+            .values(message_id=message_id, user_id=user.id, emoji=emoji)
+            .on_conflict_do_update(
+                index_elements=["message_id", "user_id"], set_={"emoji": emoji}
+            )
+        )
+    db.commit()
 
 
 def unread_count(db: Session, user: User) -> int:

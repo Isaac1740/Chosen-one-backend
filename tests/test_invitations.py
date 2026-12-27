@@ -84,7 +84,7 @@ def test_ac004_expired_and_unknown_share_one_error(db):
 def test_accept_rejects_weak_password(db):
     result = invitation_service.invite(db, "A", "a@example.com")
     with pytest.raises(AppError) as exc:
-        auth_service.accept_invitation(db, result.token, "short")
+        auth_service.accept_invitation(db, result.token, "abcd")
     assert exc.value.status_code == 422
     assert invitation_service.validate(db, result.token)  # token not consumed
 
@@ -103,7 +103,7 @@ def test_pending_cannot_log_in_and_accept_does_not_sign_in(client, csrf, db):
 def test_accept_route_generic_error_and_validation(client, csrf):
     r = client.post(ACCEPT, json={"token": "nope", "password": TEST_PASSWORD}, headers=csrf)
     assert r.status_code == 400 and r.json()["code"] == "invalid_invitation"
-    r = client.post(ACCEPT, json={"token": "nope", "password": "short"}, headers=csrf)
+    r = client.post(ACCEPT, json={"token": "nope", "password": "abcd"}, headers=csrf)
     assert r.status_code == 422 and r.json()["details"][0]["field"] == "password"
 
 

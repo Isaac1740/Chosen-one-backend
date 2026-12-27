@@ -37,7 +37,7 @@ def test_create_admin_needs_no_existing_admin_and_validates(db, monkeypatch):
     assert run(db, "create-admin", "--name", "B", "--email", "b@example.com") == 0
     assert run(db, "create-admin", "--name", "C", "--email", "not-an-email") == 2
     assert run(db, "create-admin", "--name", "A", "--email", "A@example.com") == 1  # duplicate
-    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "short")
+    monkeypatch.setattr(settings, "ADMIN_PASSWORD", "abcd")
     assert run(db, "create-admin", "--name", "D", "--email", "d@example.com") == 2
 
 

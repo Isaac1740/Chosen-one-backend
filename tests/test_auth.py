@@ -240,7 +240,7 @@ def test_rate_limiter_unit_window_and_ip():
     assert not limiter.is_blocked("a@x.com", "1.1.1.1")
 
 
-@pytest.mark.parametrize("password", ["short", "x" * 129])
+@pytest.mark.parametrize("password", ["abcd", "x" * 129])
 def test_password_policy(password):
     with pytest.raises(ValueError):
         security.validate_password_policy(password)
