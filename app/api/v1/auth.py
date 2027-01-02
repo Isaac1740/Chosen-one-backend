@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_user_for_logout
+from app.core.client_ip import client_ip
 from app.core.cookies import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
 from app.core.errors import AppError, error_response
 from app.db.session import get_db
@@ -16,8 +17,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/login", response_model=UserOut)
 def login(body: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    ip = request.client.host if request.client else "unknown"
-    pair = auth_service.login(db, body.email, body.password, client_ip=ip)
+    pair = auth_service.login(db, body.email, body.password, client_ip=client_ip(request))
     set_auth_cookies(response, pair.access_token, pair.refresh_token)
     return pair.user
 

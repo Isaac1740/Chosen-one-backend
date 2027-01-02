@@ -68,7 +68,7 @@ a test title in `chosen-one-frontend/src`. Status is from the Phase 9 run.
 |---|---|---|---|
 | AC-050 | Messages appear live with sender and time | `test_chat.py::test_message_reaches_every_connected_socket`<br>Manual: Two browsers signed in as different users, both on Chat: a message sent in one appears in the other without reload, with name and time. | pass (tests); manual check open |
 | AC-051 | History survives reload | `test_chat.py::test_history_survives_reconnect` | pass |
-| AC-052 | Unauthenticated or deactivated users cannot connect | `test_chat.py::test_handshake_refuses_bad_credentials`<br>`test_chat.py::test_token_in_the_query_string_is_not_accepted` | pass |
+| AC-052 | Unauthenticated or deactivated users cannot connect | `test_chat.py::test_only_a_valid_ticket_authenticates`<br>`test_chat.py::test_cookies_and_the_query_string_do_not_authenticate` | pass |
 | AC-053 | Unread indicator counts and clears | `test_chat.py::test_unread_count_and_mark_read`<br>`test_chat.py::test_new_account_starts_with_nothing_unread` | pass |
 
 ## Non-functional

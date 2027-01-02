@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     COOKIE_SECURE: bool = True
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
+    # Shared with the frontend's proxy so its client address header can be believed.
+    PROXY_SHARED_SECRET: str | None = None
+
     # Frontend base URL, used to build invitation links (FR-201).
     FRONTEND_BASE_URL: str = "http://localhost:3000"
 
@@ -58,6 +61,13 @@ class Settings(BaseSettings):
             raise ValueError("must be at least 32 characters")
         if value.strip().lower() in PLACEHOLDER_SECRETS:
             raise ValueError("must not be a placeholder value")
+        return value
+
+    @field_validator("PROXY_SHARED_SECRET")
+    @classmethod
+    def _check_proxy_secret(cls, value: str | None) -> str | None:
+        if value is not None and len(value) < 32:
+            raise ValueError("must be at least 32 characters")
         return value
 
     @field_validator(

@@ -44,6 +44,7 @@ ANY_LOGGED_IN = [  # scoping inside the service is tested elsewhere
     ("GET", "/api/v1/chat/messages", None),
     ("GET", "/api/v1/chat/unread-count", None),
     ("POST", "/api/v1/chat/read", None),
+    ("POST", "/api/v1/chat/ws-ticket", None),
     ("POST", "/api/v1/chat/messages/{id}/reaction", {"emoji": "👍"}),
 ]
 ALL = ADMIN_ONLY + EMPLOYEE_ONLY + ANY_LOGGED_IN

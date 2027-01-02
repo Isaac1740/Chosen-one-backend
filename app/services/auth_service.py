@@ -1,5 +1,6 @@
 """Login, refresh, logout and invitation acceptance (SEC-021, FR-204..207, OQ-44/45)."""
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -63,12 +64,17 @@ def user_from_token(db: Session, token: str, token_type: security.TokenType) -> 
         claims = security.decode_token(token, token_type)
     except security.TokenError:
         raise unauthorized() from None
-    user = db.get(User, claims.user_id)
+    return current_user(db, claims.user_id, claims.version)
+
+
+def current_user(db: Session, user_id: uuid.UUID, version: int) -> User:
+    """The user, if they may still use a session issued at this token_version."""
+    user = db.get(User, user_id)
     if (
         user is None
         or not user.is_active
         or user.password_hash is None
-        or user.token_version != claims.version
+        or user.token_version != version
     ):
         raise unauthorized()
     return user
@@ -106,6 +112,6 @@ def accept_invitation(db: Session, token: str, password: str) -> User:
 
 
 __all__ = [
-    "TokenPair", "accept_invitation", "invalid_invitation", "login", "logout",
+    "TokenPair", "accept_invitation", "current_user", "invalid_invitation", "login", "logout",
     "normalize_email", "refresh", "user_from_token",
 ]

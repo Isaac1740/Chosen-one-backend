@@ -120,7 +120,8 @@ Never logged: passwords and password hashes, access, refresh and invitation toke
 | `INVITATION_EXPIRE_HOURS` | `72` | Invitation link lifetime |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Exact frontend origins, comma separated; also the CSRF and WebSocket origin check |
 | `COOKIE_SECURE` | `true` | Send cookies over HTTPS only; must be `true` in production |
-| `COOKIE_SAMESITE` | `lax` | `lax` needs frontend and API on the same site; `none` needs `COOKIE_SECURE=true` |
+| `COOKIE_SAMESITE` | `lax` | `lax` works with the frontend's proxy or one shared site; `none` needs `COOKIE_SECURE=true` |
+| `PROXY_SHARED_SECRET` | none | Shared with the frontend's proxy so the login rate limit sees real visitor addresses |
 | `BUSINESS_TIMEZONE` | `Asia/Kolkata` | What "today" means. The frontend formats in the same zone |
 | `FRONTEND_BASE_URL` | `http://localhost:3000` | Base of invitation links |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | none | Inputs for the commands above |
@@ -146,14 +147,43 @@ app with a message naming the key.
 
 ## Production
 
+### Frontend and API on different sites (Vercel and Render)
+
+The frontend proxies `/api/v1/*` to this API, so the browser sees the auth cookies as belonging to
+the frontend. (Safari, including every iPhone browser, drops cookies from another site.) Only the
+chat socket connects here directly, and it authenticates with a ticket, not a cookie.
+
+```
+ENVIRONMENT=production
+CORS_ALLOWED_ORIGINS=https://chosen-one-frontend.vercel.app
+FRONTEND_BASE_URL=https://chosen-one-frontend.vercel.app
+COOKIE_SECURE=true
+COOKIE_SAMESITE=lax
+PROXY_SHARED_SECRET=<32+ random characters, the same as on Vercel>
+```
+
+- The same origin list guards CORS, the CSRF check and the chat WebSocket. Left unset it is
+  `http://localhost:3000`, and every write and the chat are refused.
+- Chat ticket: `POST /api/v1/chat/ws-ticket` (signed in, CSRF header) returns a single-use ticket
+  valid for 30 seconds. The socket sends `{"type": "auth", "ticket": ...}` as its first frame and
+  waits for `{"type": "ready"}`. Tickets are held in memory.
+- The login rate limit counts failures per email and visitor address. The address comes from the
+  proxy and is believed only with `PROXY_SHARED_SECRET`; without it, all visitors share the proxy's
+  addresses, so one person can lock out another's email. Generate the secret with
+  `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- Do not start uvicorn with `--forwarded-allow-ips='*'`: anyone calling the API directly could then
+  fake their address with `X-Forwarded-For`.
+
 - Start with the WebSocket frame cap, without `--reload`:
-  `uvicorn app.main:app --host 127.0.0.1 --port 8000 --ws-max-size 32768`.
+  `uvicorn app.main:app --host 127.0.0.1 --port 8000 --ws-max-size 32768`
+  (on Render: `--host 0.0.0.0 --port $PORT`).
   Without the flag uvicorn buffers frames of up to 16 MiB before the app can refuse them.
 - **One process only.** Chat delivery and the login rate limiter are in memory: several workers or
   servers would split the chat room (CHAT-006).
 - HTTPS is required (SEC-076) and is part of your deployment, as is running behind a reverse proxy.
-  Make sure the proxy passes `X-Forwarded-For` and that uvicorn trusts it
-  (`--forwarded-allow-ips`), or all users share one address for the login rate limit.
+  If browsers reach the API through your own reverse proxy instead of the frontend's, make sure it
+  passes `X-Forwarded-For` and that uvicorn trusts only it (`--forwarded-allow-ips`), or all users
+  share one address for the login rate limit.
 - **Keep invitation tokens out of access logs** (SEC-033). The link is
   `<FRONTEND_BASE_URL>/accept-invitation/<token>`, so whatever serves the frontend (Next.js host,
   reverse proxy, CDN, analytics) sees the token in the URL. Redact that path before it is written.

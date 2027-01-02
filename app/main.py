@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -31,6 +31,16 @@ register_exception_handlers(app)
 
 # SEC-051: added before CORS so CORS stays outermost and its headers reach CSRF rejections.
 app.add_middleware(CSRFMiddleware)
+
+# Added after CSRF so that its rejections are marked too.
+@app.middleware("http")
+async def no_store(request: Request, call_next):
+    """API responses are private: no browser, proxy or CDN may keep them."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 # SEC-056: explicit origin list from settings (never "*"), credentials allowed.
 app.add_middleware(

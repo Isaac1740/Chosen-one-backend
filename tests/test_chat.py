@@ -6,33 +6,55 @@ process. `receive_json` blocks, so "nothing was broadcast" is shown by sending a
 message and checking that it is the next frame to arrive.
 """
 
+import json
 import uuid
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
 from starlette.websockets import WebSocketDisconnect
 
+from app.api.v1 import chat_ws
 from app.core import security
 from app.core.config import settings
 from app.core.rate_limit import CHAT_MAX_MESSAGES, MessageRateLimiter
 from app.models.chat_message import ChatMessage
 from app.services import chat_service, invitation_service
+from app.ws.tickets import (
+    MAX_PER_USER,
+    TICKET_TTL_SECONDS,
+    SocketSession,
+    TicketStore,
+    ticket_store,
+)
 
 WS = "/api/v1/chat/ws"
 
 
-def headers(user=None, *, origin=None, token=None, expires_in=None):
-    result = {"origin": origin or settings.cors_origins[0]}
-    if user is not None:
-        issued = None
-        if expires_in is not None:
-            lifetime = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-            issued = datetime.now(UTC) - lifetime + timedelta(seconds=expires_in)
-        token = security.create_access_token(user, now=issued)
-    if token:
-        result["cookie"] = f"access_token={token}"
-    return result
+def headers(*, origin=None):
+    return {"origin": origin or settings.cors_origins[0]}
+
+
+def ticket(user, *, expires_in=600):
+    expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+    return ticket_store.issue(SocketSession(user.id, user.token_version, expires_at))
+
+
+@contextmanager
+def connect(client, user, *, expires_in=600, origin=None):
+    """An authenticated chat socket, past its `ready` frame."""
+    with client.websocket_connect(WS, headers=headers(origin=origin)) as ws:
+        ws.send_json({"type": "auth", "ticket": ticket(user, expires_in=expires_in)})
+        assert ws.receive_json() == {"type": "ready"}
+        yield ws
+
+
+def auth_refused(client, frame):
+    """The close code after an unacceptable first frame."""
+    with client.websocket_connect(WS, headers=headers()) as ws:
+        ws.send_text(frame if isinstance(frame, str) else json.dumps(frame))
+        return closed_with(ws)
 
 
 def say(ws, text):
@@ -82,9 +104,9 @@ def pair(make_user):
 def test_message_reaches_every_connected_socket(client, db, pair):
     """AC-050, CHAT-004."""
     asha, bilal = pair
-    with client.websocket_connect(WS, headers=headers(asha)) as a, \
-            client.websocket_connect(WS, headers=headers(bilal)) as b, \
-            client.websocket_connect(WS, headers=headers(bilal)) as second_tab:
+    with connect(client, asha) as a, \
+            connect(client, bilal) as b, \
+            connect(client, bilal) as second_tab:
         say(a, "  hello  ")
         frames = [ws.receive_json() for ws in (a, b, second_tab)]
         say(a, "marker")
@@ -103,10 +125,10 @@ def test_history_survives_reconnect(client, client_for, pair, add_message):
     """AC-051, CHAT-001: newest first, and both users see the whole room."""
     asha, bilal = pair
     add_message(bilal, "older", at=datetime.now(UTC) - timedelta(days=1))
-    with client.websocket_connect(WS, headers=headers(asha)) as a:
+    with connect(client, asha) as a:
         say(a, "from asha")
         a.receive_json()
-    with client.websocket_connect(WS, headers=headers(asha)):
+    with connect(client, asha):
         pass
     for email in ("a@example.com", "b@example.com"):
         page = client_for(email).get("/api/v1/chat/messages").json()
@@ -163,7 +185,7 @@ def test_deactivated_senders_messages_stay_visible(client_for, db, pair, add_mes
 
 def test_blank_and_too_long_messages_are_refused(client, db, pair):
     """OQ-54, CHAT-011: the limit is in characters, after trimming."""
-    with client.websocket_connect(WS, headers=headers(pair[0])) as ws:
+    with connect(client, pair[0]) as ws:
         for text in ("", "   \n\t ", "x" * 2001, "nul\x00", "half \ud800"):
             ws.send_text('{"type": "message", "text": %s}' % _json(text))
             frame = ws.receive_json()
@@ -174,15 +196,13 @@ def test_blank_and_too_long_messages_are_refused(client, db, pair):
 
 
 def _json(text):
-    import json
-
     return json.dumps(text)  # ASCII escapes, so surrogates can travel in the frame
 
 
 def test_bad_frames_get_an_error_and_the_socket_stays_open(client, db, pair):
     bad = ["not json", "[1]", '{"type": "typing"}', '{"type": "message"}',
            '{"type": "message", "text": 5}']
-    with client.websocket_connect(WS, headers=headers(pair[0])) as ws:
+    with connect(client, pair[0]) as ws:
         for raw in bad:
             ws.send_text(raw)
             assert ws.receive_json()["code"] == "invalid_frame", raw
@@ -198,7 +218,7 @@ def test_bad_frames_get_an_error_and_the_socket_stays_open(client, db, pair):
 def test_sender_comes_from_the_connection_not_the_payload(client, db, pair):
     """CHAT-011."""
     asha, bilal = pair
-    with client.websocket_connect(WS, headers=headers(asha)) as ws:
+    with connect(client, asha) as ws:
         ws.send_json({"type": "message", "text": "spoof", "sender_id": str(bilal.id),
                       "sender_name": "Bilal"})
         frame = ws.receive_json()
@@ -213,8 +233,8 @@ def test_failed_save_tells_only_the_sender(client, db, pair, monkeypatch):
     def broken(*args, **kwargs):
         raise RuntimeError("database is down: secret detail")
 
-    with client.websocket_connect(WS, headers=headers(asha)) as a, \
-            client.websocket_connect(WS, headers=headers(bilal)) as b:
+    with connect(client, asha) as a, \
+            connect(client, bilal) as b:
         with monkeypatch.context() as patch:
             patch.setattr(chat_service, "post_message", broken)
             say(a, "lost")
@@ -236,7 +256,7 @@ def test_message_is_saved_before_it_is_broadcast(client, db, pair, monkeypatch):
     monkeypatch.setattr(
         connection_manager, "broadcast", lambda frame: (counts.append(saved(db)), real(frame))
     )
-    with client.websocket_connect(WS, headers=headers(pair[0])) as ws:
+    with connect(client, pair[0]) as ws:
         say(ws, "one")
         ws.receive_json()
     assert counts == [1]
@@ -248,7 +268,7 @@ def test_message_is_saved_before_it_is_broadcast(client, db, pair, monkeypatch):
 def test_rate_limit_is_per_connection(client, db, pair):
     """SEC-064."""
     asha, _ = pair
-    with client.websocket_connect(WS, headers=headers(asha)) as ws:
+    with connect(client, asha) as ws:
         for index in range(CHAT_MAX_MESSAGES):
             say(ws, f"m{index}")
             assert ws.receive_json()["type"] == "message"
@@ -256,7 +276,7 @@ def test_rate_limit_is_per_connection(client, db, pair):
         frame = ws.receive_json()
         assert (frame["type"], frame["code"]) == ("error", "too_many_requests")
         assert saved(db) == CHAT_MAX_MESSAGES
-        with client.websocket_connect(WS, headers=headers(asha)) as other_tab:
+        with connect(client, asha) as other_tab:
             say(other_tab, "own window")
             assert other_tab.receive_json()["text"] == "own window"
 
@@ -274,44 +294,110 @@ def test_rate_limit_window_slides():
 # --- handshake ------------------------------------------------------------------------------
 
 
-def test_handshake_refuses_bad_credentials(client, db, make_user):
+def test_only_a_valid_ticket_authenticates(client, db, make_user):
     """AC-052, SEC-061."""
     ok = make_user("ok@example.com")
     gone = make_user("gone@example.com", active=False)
     pending = make_user("pending@example.com", password=None)
-    stale = security.create_access_token(ok)
+    stale = ticket(ok)
     cases = {
-        "no cookie": headers(),
-        "garbage": headers(token="not-a-jwt"),
-        "refresh token": headers(token=security.create_refresh_token(ok)),
-        "expired": headers(ok, expires_in=-5),
-        "deactivated": headers(gone),
-        "pending": headers(pending),
+        "not json": "nonsense",
+        "no ticket": {"type": "auth"},
+        "unknown ticket": {"type": "auth", "ticket": "x" * 43},
+        "ticket of the wrong type": {"type": "auth", "ticket": 5},
+        "a message first": {"type": "message", "text": "hi", "ticket": ticket(ok)},
+        "an access token": {"type": "auth", "ticket": security.create_access_token(ok)},
+        "oversized": {"type": "auth", "ticket": ticket(ok), "pad": "x" * 300},
+        "deactivated": {"type": "auth", "ticket": ticket(gone)},
+        "pending": {"type": "auth", "ticket": ticket(pending)},
     }
-    for name, request_headers in cases.items():
-        assert refused(client, request_headers) == 1008, name
-    ok.token_version += 1
+    for name, frame in cases.items():
+        assert auth_refused(client, frame) == 1008, name
+    ok.token_version += 1  # logout or deactivation between issue and use
     db.commit()
-    assert refused(client, headers(token=stale)) == 1008
+    assert auth_refused(client, {"type": "auth", "ticket": stale}) == 1008
+    assert saved(db) == 0
 
 
-def test_token_in_the_query_string_is_not_accepted(client, pair):
+def test_a_ticket_works_once(client, pair):
+    frame = {"type": "auth", "ticket": ticket(pair[0])}
+    with client.websocket_connect(WS, headers=headers()) as first:
+        first.send_json(frame)
+        assert first.receive_json() == {"type": "ready"}
+        assert auth_refused(client, frame) == 1008  # while the first socket is open
+    assert auth_refused(client, frame) == 1008  # and after it has closed
+
+
+def test_a_ticket_expires_after_thirty_seconds(client, pair, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(ticket_store, "_clock", lambda: now[0])
+    early, late = ticket(pair[0]), ticket(pair[0])
+    now[0] = 1000.0 + TICKET_TTL_SECONDS - 0.1
+    with client.websocket_connect(WS, headers=headers()) as ws:
+        ws.send_json({"type": "auth", "ticket": early})
+        assert ws.receive_json() == {"type": "ready"}
+    now[0] = 1000.0 + TICKET_TTL_SECONDS
+    assert auth_refused(client, {"type": "auth", "ticket": late}) == 1008
+
+
+def test_a_ticket_cannot_outlive_its_session(client, pair):
+    assert auth_refused(client, {"type": "auth", "ticket": ticket(pair[0], expires_in=-1)}) == 4401
+
+
+def test_cookies_and_the_query_string_do_not_authenticate(client, pair, monkeypatch):
     """SEC-061."""
+    monkeypatch.setattr(chat_ws, "AUTH_TIMEOUT_SECONDS", 0.2)
     token = security.create_access_token(pair[0])
-    for name in ("token", "access_token"):
-        assert refused(client, headers(), f"{WS}?{name}={token}") == 1008
+    with_cookie = {**headers(), "cookie": f"access_token={token}"}
+    for url in (WS, f"{WS}?ticket={ticket(pair[0])}", f"{WS}?access_token={token}"):
+        with client.websocket_connect(url, headers=with_cookie) as ws:
+            assert closed_with(ws) == 1008, url  # silent until it times out
+
+
+def test_sockets_waiting_to_authenticate_are_limited(client, pair, monkeypatch):
+    monkeypatch.setattr(chat_ws, "MAX_PENDING_SOCKETS", 1)
+    with client.websocket_connect(WS, headers=headers()):
+        assert refused(client, headers()) == 1013
+    with connect(client, pair[0]) as ws:  # the slot was released
+        say(ws, "hi")
+        assert ws.receive_json()["text"] == "hi"
+
+
+def test_tickets_per_user_are_limited():
+    store = TicketStore()
+    session = SocketSession(uuid.uuid4(), 0, datetime.now(UTC))
+    other = store.issue(SocketSession(uuid.uuid4(), 0, datetime.now(UTC)))
+    issued = [store.issue(session) for _ in range(MAX_PER_USER + 1)]
+    assert store.redeem(issued[0]) is None
+    assert all(store.redeem(t) == session for t in issued[1:])
+    assert store.redeem(other) is not None
+
+
+def test_ticket_endpoint_needs_a_session_and_csrf(client, client_for, csrf, pair):
+    url = "/api/v1/chat/ws-ticket"
+    assert client.post(url, headers=csrf).status_code == 401
+    http = client_for("a@example.com")
+    for bad in ({}, {"Origin": csrf["Origin"]}, {**csrf, "Origin": "https://evil.example"}):
+        response = http.post(url, headers=bad)
+        assert response.status_code == 403 and response.json()["code"] == "csrf_rejected"
+    response = http.post(url, headers=csrf)
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert response.json()["expires_in"] == 30
+    assert http.cookies.get("access_token") not in response.text
+    with client.websocket_connect(WS, headers=headers()) as ws:
+        ws.send_json({"type": "auth", "ticket": response.json()["ticket"]})
+        assert ws.receive_json() == {"type": "ready"}
+        say(ws, "from a real ticket")
+        assert ws.receive_json()["sender_name"] == "Asha"
 
 
 def test_origin_is_checked(client, pair):
     """SEC-062, AC-010."""
-    asha, _ = pair
     good = settings.cors_origins[0]
     for origin in ("https://evil.example", good + ".evil.example", good + "/", "null"):
-        assert refused(client, headers(asha, origin=origin)) == 1008, origin
-    without = headers(asha)
-    del without["origin"]
-    assert refused(client, without) == 1008
-    with client.websocket_connect(WS, headers=headers(asha, origin=good)) as ws:
+        assert refused(client, headers(origin=origin)) == 1008, origin
+    assert refused(client, {}) == 1008
+    with connect(client, pair[0], origin=good) as ws:
         say(ws, "hi")
         assert ws.receive_json()["text"] == "hi"
 
@@ -322,8 +408,8 @@ def test_origin_is_checked(client, pair):
 def test_socket_closes_when_its_access_token_expires(client, pair):
     """OQ-49, SEC-063: the other socket, with a longer-lived token, stays open."""
     asha, bilal = pair
-    with client.websocket_connect(WS, headers=headers(bilal)) as b:
-        with client.websocket_connect(WS, headers=headers(asha, expires_in=3)) as a:
+    with connect(client, bilal) as b:
+        with connect(client, asha, expires_in=3) as a:
             assert closed_with(a) == 4401
         say(b, "still here")
         assert b.receive_json()["text"] == "still here"
@@ -334,21 +420,21 @@ def test_deactivation_closes_the_users_open_sockets(client, client_for, csrf, ma
     asha, bilal = pair
     make_user("boss@example.com", role="admin")
     admin = client_for("boss@example.com")
-    with client.websocket_connect(WS, headers=headers(asha)) as a, \
-            client.websocket_connect(WS, headers=headers(bilal)) as tab1, \
-            client.websocket_connect(WS, headers=headers(bilal)) as tab2:
+    with connect(client, asha) as a, \
+            connect(client, bilal) as tab1, \
+            connect(client, bilal) as tab2:
         response = admin.post(f"/api/v1/users/{bilal.id}/deactivate", headers=csrf)
         assert response.status_code == 200, response.text
         assert closed_with(tab1) == 4403 and closed_with(tab2) == 4403
         say(a, "after")
         assert a.receive_json()["text"] == "after"
-    assert refused(client, headers(bilal)) == 1008
+    assert auth_refused(client, {"type": "auth", "ticket": ticket(bilal)}) == 1008
 
 
 def test_a_revoked_token_cannot_send_on_an_open_socket(client, db, pair):
     """Logout or a change made outside this process (owner CLI) bumps token_version."""
     asha, _ = pair
-    with client.websocket_connect(WS, headers=headers(asha)) as ws:
+    with connect(client, asha) as ws:
         asha.token_version += 1
         db.commit()
         say(ws, "too late")

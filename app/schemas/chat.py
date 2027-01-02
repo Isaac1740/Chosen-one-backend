@@ -16,6 +16,11 @@ class ReactionIn(BaseModel):
     emoji: str | None  # null removes the caller's reaction
 
 
+class WsTicketOut(BaseModel):
+    ticket: str
+    expires_in: int  # seconds
+
+
 class ChatMessageOut(BaseModel):
     id: uuid.UUID
     sender_id: uuid.UUID

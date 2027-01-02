@@ -2,21 +2,42 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core import security
+from app.core.cookies import ACCESS_COOKIE
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.chat import ChatHistoryPage, ChatMessageOut, ReactionIn, ReactionOut
-from app.services import chat_service
+from app.schemas.chat import (
+    ChatHistoryPage,
+    ChatMessageOut,
+    ReactionIn,
+    ReactionOut,
+    WsTicketOut,
+)
+from app.services import auth_service, chat_service
 from app.ws.manager import connection_manager
+from app.ws.tickets import TICKET_TTL_SECONDS, SocketSession, ticket_store
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 def _reactions(rows) -> list[ReactionOut]:
     return [ReactionOut(user_id=r.user_id, user_name=name, emoji=r.emoji) for r, name in rows]
+
+
+@router.post("/ws-ticket", response_model=WsTicketOut)
+def ws_ticket(request: Request, user: User = Depends(get_current_user)):
+    """A single-use ticket for one chat socket. `get_current_user` has validated the cookie;
+    it is decoded again only for the expiry the socket must not outlive."""
+    try:
+        claims = security.decode_token(request.cookies[ACCESS_COOKIE], "access")
+    except security.TokenError:  # expired since the check a moment ago
+        raise auth_service.unauthorized() from None
+    ticket = ticket_store.issue(SocketSession(user.id, claims.version, claims.expires_at))
+    return WsTicketOut(ticket=ticket, expires_in=TICKET_TTL_SECONDS)
 
 
 @router.get("/messages", response_model=ChatHistoryPage)
